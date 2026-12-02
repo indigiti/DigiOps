@@ -81,12 +81,42 @@ function verifySignature(string $body): void {
     if(!preg_match('/^[a-f0-9]{32}$/',$nonce)||!preg_match('/^[a-f0-9]{64}$/',$sig))fail('SIGNATURE_HEADERS_INVALID',401);
     $expected=hash_hmac('sha256',$ts."\n".$nonce."\n".$body,$secret); if(!hash_equals($expected,$sig))fail('SIGNATURE_INVALID',401);
     $dir=runtimeRoot().'/nonces';ensureDir($dir,0700);
-    foreach(array_diff(scandir($dir)?:[],['.','..']) as $n){$p=$dir.'/'.$n;if(is_file($p)&&filemtime($p)<time()-MAX_SKEW)@unlink($p);}
+    foreach(array_diff(scandir($dir)?:[],['.','..']) as $n){$p=$dir.'/'.$n;if(is_file($p)&&filemtime($p)<time()-2*MAX_SKEW)@unlink($p);}
     $file=$dir.'/'.$nonce;$fp=@fopen($file,'x');if(!$fp)fail('NONCE_REPLAY',409);fwrite($fp,$ts);fclose($fp);@chmod($file,0600);
 }
 function readJsonFile(string $file,array $default=[]): array { if(!is_file($file))return $default;$d=json_decode((string)file_get_contents($file),true);return is_array($d)?$d:$default; }
 function writeJsonFile(string $file,array $data): void { ensureDir(dirname($file),0700);$tmp=$file.'.tmp-'.bin2hex(random_bytes(4));file_put_contents($tmp,json_encode($data,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES).PHP_EOL,LOCK_EX);@chmod($tmp,0600);if(!rename($tmp,$file))fail('JSON_PUBLISH_FAILED',500); }
-function extractSafe(string $zipFile,string $target): void { if(!class_exists('ZipArchive'))fail('ZIP_EXTENSION_UNAVAILABLE',500);$zip=new ZipArchive();if($zip->open($zipFile)!==true)fail('INVALID_ZIP');for($i=0;$i<$zip->numFiles;$i++){$name=str_replace('\\','/',$zip->getNameIndex($i));if($name===''||str_starts_with($name,'/')||str_contains($name,'../')||preg_match('#^[A-Za-z]:/#',$name)){$zip->close();fail('ZIP_PATH_TRAVERSAL');}}ensureDir($target);if(!$zip->extractTo($target)){$zip->close();fail('ZIP_EXTRACT_FAILED',500);} $zip->close(); }
+function extractSafe(string $zipFile,string $target): void {
+    if(!class_exists('ZipArchive'))fail('ZIP_EXTENSION_UNAVAILABLE',500);
+    $zip=new ZipArchive();if($zip->open($zipFile)!==true)fail('INVALID_ZIP');
+    ensureDir($target);
+    try {
+        if($zip->numFiles>100000) throw new \RuntimeException('ZIP_ENTRY_LIMIT');
+        $total=0;
+        $seen=[];
+        for($i=0;$i<$zip->numFiles;$i++){
+            $stat=$zip->statIndex($i);
+            $raw=$zip->getNameIndex($i);
+            if(!is_array($stat)||!is_string($raw)) throw new \RuntimeException('ZIP_INVALID_ENTRY');
+            $name=rtrim($raw,'/');
+            if($name==='' || str_contains($raw,'\\') || str_starts_with($raw,'/') || preg_match('#^[A-Za-z]:#',$raw)
+                || preg_match('#(?:^|/)(?:\.{1,2})(?:/|$)#',$name) || str_contains($name,'//') || preg_match('/[\x00-\x1f\x7f]/',$name)) throw new \RuntimeException('ZIP_PATH_TRAVERSAL');
+            if(isset($seen[$name])) throw new \RuntimeException('ZIP_DUPLICATE_ENTRY');
+            $seen[$name]=true;
+            $opsys=0;$attr=0;
+            if($zip->getExternalAttributesIndex($i,$opsys,$attr) && $opsys===\ZipArchive::OPSYS_UNIX){
+                $type=($attr>>16)&0170000;
+                if(!in_array($type,[0,0100000,0040000],true)) throw new \RuntimeException('ZIP_SPECIAL_FILE_NOT_ALLOWED');
+            }
+            $size=(int)($stat['size']??-1);
+            if($size<0 || $size>2147483648 || ($total+=$size)>4294967296) throw new \RuntimeException('ZIP_EXPANSION_LIMIT');
+        }
+        $free=@disk_free_space($target);
+        if($free!==false && $total+67108864>$free) throw new \RuntimeException('ZIP_DISK_SPACE_LOW');
+    } catch (Throwable $e) {$zip->close();fail($e->getMessage());}
+    if(!$zip->extractTo($target)){$zip->close();fail('ZIP_EXTRACT_FAILED',500);}
+    $zip->close();
+}
 function payloads(string $stage): array { $root=$stage;$entries=array_values(array_filter(array_diff(scandir($stage)?:[],['.','..']),fn($x)=>$x!=='__MACOSX'));if(count($entries)===1&&is_dir($stage.'/'.$entries[0])){$candidate=$stage.'/'.$entries[0];if(is_dir($candidate.'/public')||is_dir($candidate.'/dist')||is_file($candidate.'/index.html')||is_file($candidate.'/index.php'))$root=$candidate;}if(is_dir($root.'/public'))return[$root.'/public',is_dir($root.'/private')?$root.'/private':null];if(is_dir($root.'/dist'))return[$root.'/dist',null];return[$root,null]; }
 function validatePrivatePayload(string $slug,?string $payload): void { if($payload===null||$slug!=='digiops')return;$allowed=['app','agent','build'];foreach(array_diff(scandir($payload)?:[],['.','..']) as $name)if(!in_array($name,$allowed,true))fail('DIGIOPS_PRIVATE_PAYLOAD_UNMANAGED_'.$name); }
 function projectRuntime(string $slug): string { return runtimeRoot().'/projects/'.$slug; }

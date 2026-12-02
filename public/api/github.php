@@ -40,8 +40,12 @@ try {
     $branches=$client->branches($project['repo']);
     $commits=$client->commits($project['repo'],$project['branch'],50);
     $candidateBranch=DeploymentCandidateSelector::candidateBranch($project,(string)($_GET['candidateBranch']??''));
-    $runs=$client->workflowRuns($project['repo'],$candidateBranch,20);
-    $workflowRuns=$runs['workflow_runs']??[];
+    $candidateHead=$candidateBranch===$project['branch']?(string)($commits[0]['sha']??''):'';
+    if($candidateHead==='') foreach($branches as $branch) {
+        if(($branch['name']??'')===$candidateBranch){$candidateHead=(string)($branch['commit']['sha']??'');break;}
+    }
+    $runs=$client->workflowRuns($project['repo'],$candidateBranch,20,$candidateHead);
+    $workflowRuns=DeploymentCandidateSelector::trustedRuns($runs['workflow_runs']??[],$project,$candidateBranch);
 
     $latestSha=(string)($commits[0]['sha']??'');
     $deployedCommit=(string)($project['commit']??'');
@@ -51,7 +55,7 @@ try {
     $selection=DeploymentCandidateSelector::find(
         $workflowRuns,
         fn(int $runId): array => $client->artifacts($project['repo'],$runId),
-        $wanted
+        $wanted,true
     );
     $successfulRun=$selection['run']??null;
     $candidateArtifact=$selection['artifact']??null;
@@ -119,6 +123,7 @@ try {
             'stagingSelection'=>!$onSourceBranch,
             'ready'=>$deployableReady,
             'reason'=>$candidateReason,
+            'discoveryPartial'=>(bool)($runs['partial']??false),
             'updateAvailable'=>$deployableUpdate,
             'alreadyDeployed'=>$deployableReady && $candidateSha!=='' && $candidateSha===$deployedCommit,
             'branchAhead'=>$branchAhead,

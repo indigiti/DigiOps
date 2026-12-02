@@ -24,6 +24,7 @@ if (!is_array($data)) JsonResponse::send(['error' => 'INVALID_JSON'], 400);
 try {
     if ($method === 'POST') {
         if (!in_array(($user['role'] ?? ''), ['admin', 'operator'], true)) JsonResponse::send(['error' => 'FORBIDDEN'], 403);
+        if(array_key_exists('trustedWorkflowId',$data) && ($user['role']??'')!=='admin') JsonResponse::send(['error'=>'FORBIDDEN'],403);
         $project = $registry->create($data);
         (new AuditLog())->write('PROJECT_CREATED', ['project' => $project['id'], 'repo' => $project['repo'], 'targetId' => $project['targetId']], $user);
         JsonResponse::send(['ok' => true, 'project' => $project], 201);
@@ -36,6 +37,7 @@ try {
         foreach ((new DeploymentJobRepository())->active($id) as $job) {
             JsonResponse::send(['error' => 'DEPLOYMENT_ALREADY_ACTIVE', 'requestId' => $job['requestId'] ?? ''], 409);
         }
+        if(array_key_exists('trustedWorkflowId',$data) && ($user['role']??'')!=='admin') JsonResponse::send(['error'=>'FORBIDDEN'],403);
         $project = $registry->updateConfig($id, $data);
         (new AuditLog())->write('PROJECT_CONFIG_UPDATED', [
             'project' => $id,

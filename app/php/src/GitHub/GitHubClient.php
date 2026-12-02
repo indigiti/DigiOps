@@ -46,10 +46,38 @@ final class GitHubClient
         }
     }
 
-    public function workflowRuns(string $fullName, string $branch, int $limit = 10): array
+    public function workflowRuns(string $fullName, string $branch, int $limit = 10, string $headSha = ''): array
     {
         try {
-            return $this->get('/repos/' . $this->repoPath($fullName) . '/actions/runs?branch=' . rawurlencode($branch) . '&per_page=' . max(1,min(100,$limit)));
+            $path='/repos/' . $this->repoPath($fullName) . '/actions/runs';
+            $limit=max(1,min(100,$limit));
+            $sources=[];
+            $errors=[];
+            $load=function(string $query) use ($path,&$sources,&$errors): array {
+                try {
+                    $payload=$this->get($path.'?'.$query);
+                    $runs=$payload['workflow_runs']??null;
+                    if(!is_array($runs)) throw new RuntimeException('GITHUB_INVALID_RUN_LIST');
+                    $sources[]=$runs;
+                    return $payload;
+                } catch (RuntimeException $e) {
+                    $errors[]=$e;
+                    return [];
+                }
+            };
+            $load('branch='.rawurlencode($branch).'&per_page=100');
+            if(preg_match('/^[a-f0-9]{40}$/D',$headSha)) {
+                $load('head_sha='.rawurlencode($headSha).'&per_page=100');
+            }
+            // Independent index, even when a QA workflow exists at the same SHA.
+            $recent=$load('per_page=100&page=1');
+            $runs=DeploymentCandidateSelector::reconcileRuns([],array_merge(...$sources),$branch,$fullName,$headSha);
+            if(count($recent['workflow_runs']??[])===100 && !array_filter($runs,static fn(array $run):bool=>($run['head_sha']??'')===$headSha && ($run['conclusion']??'')==='success')) {
+                $load('per_page=100&page=2');
+                $runs=DeploymentCandidateSelector::reconcileRuns([],array_merge(...$sources),$branch,$fullName,$headSha);
+            }
+            if(!$sources) throw $errors[0]??new RuntimeException('GITHUB_RUN_DISCOVERY_FAILED');
+            return ['workflow_runs'=>array_slice($runs,0,$limit),'total_count'=>count($runs),'partial'=>count($errors)>0];
         } catch (RuntimeException $e) {
             throw $this->contextualize('ACTIONS', $e);
         }
@@ -58,7 +86,15 @@ final class GitHubClient
     public function artifacts(string $fullName, int $runId): array
     {
         try {
-            return $this->get('/repos/' . $this->repoPath($fullName) . '/actions/runs/' . $runId . '/artifacts?per_page=100');
+            $all=[];
+            for($page=1;$page<=3;$page++){
+                $payload=$this->get('/repos/'.$this->repoPath($fullName).'/actions/runs/'.$runId.'/artifacts?per_page=100&page='.$page);
+                $rows=$payload['artifacts']??null;
+                if(!is_array($rows)) throw new RuntimeException('GITHUB_INVALID_ARTIFACT_LIST');
+                $all=array_merge($all,$rows);
+                if(count($rows)<100) break;
+            }
+            return ['artifacts'=>$all,'total_count'=>count($all)];
         } catch (RuntimeException $e) {
             throw $this->contextualize('ARTIFACTS', $e);
         }
@@ -107,7 +143,13 @@ final class GitHubClient
 
     private function get(string $path): array
     {
-        $body = $this->request($path, false);
+        for ($attempt=0;;$attempt++) {
+            try { $body=$this->request($path,false); break; }
+            catch (RuntimeException $e) {
+                if($attempt>=1 || !preg_match('/^GITHUB_HTTP_(?:0|408|429|5[0-9]{2})(?::|$)/',$e->getMessage())) throw $e;
+                usleep(250000);
+            }
+        }
         $data = json_decode($body, true);
         if (!is_array($data)) throw new RuntimeException('GITHUB_INVALID_JSON');
         return $data;

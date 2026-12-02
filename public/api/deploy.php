@@ -92,7 +92,7 @@ try {
         if (($run['status']??'')!=='completed' || ($run['conclusion']??'')!=='success') {
             throw new RuntimeException('DEPLOY_WORKFLOW_NOT_SUCCESSFUL');
         }
-        DeploymentCandidateSelector::assertRunBranch($run,$candidateBranch);
+        DeploymentCandidateSelector::assertTrustedRun($run,$project,$candidateBranch);
         $runCommit=strtolower((string)($run['head_sha']??''));
         if ($commit!=='' && $runCommit!=='' && !hash_equals($runCommit,$commit)) {
             throw new RuntimeException('DEPLOY_COMMIT_MISMATCH');
@@ -102,16 +102,18 @@ try {
         $artifact=DeploymentCandidateSelector::exactArtifact(
             is_array($artifacts)?$artifacts:[],
             $wanted,
-            $artifactId>0?$artifactId:null
+            $artifactId>0?$artifactId:null,true
         );
         if ($artifact===null) throw new RuntimeException('DEPLOY_ARTIFACT_NAME_MISMATCH');
         $artifactId=(int)($artifact['id']??0);
     } else {
-        $runs=$client->workflowRuns($project['repo'],$candidateBranch,20)['workflow_runs']??[];
+        $candidateCommits=$client->commits($project['repo'],$candidateBranch,1);
+        $candidateHead=(string)($candidateCommits[0]['sha']??'');
+        $runs=$client->workflowRuns($project['repo'],$candidateBranch,20,$candidateHead)['workflow_runs']??[];
         $selection=DeploymentCandidateSelector::find(
-            is_array($runs)?$runs:[],
+            DeploymentCandidateSelector::trustedRuns(is_array($runs)?$runs:[],$project,$candidateBranch),
             fn(int $candidateRunId): array => $client->artifacts($project['repo'],$candidateRunId),
-            $wanted
+            $wanted,true
         );
         $run=$selection['run']??null;
         $artifact=$selection['artifact']??null;
@@ -119,11 +121,11 @@ try {
         $runId=(int)($run['id']??0);
         $artifactId=(int)($artifact['id']??0);
         $commit=strtolower((string)($run['head_sha']??$commit));
-        DeploymentCandidateSelector::assertRunBranch($run,$candidateBranch);
+        DeploymentCandidateSelector::assertTrustedRun($run,$project,$candidateBranch);
     }
 
     if ($runId<=0 || $artifactId<=0 || !preg_match('/^[a-f0-9]{40}$/',$commit)) throw new RuntimeException('DEPLOY_CANDIDATE_INVALID');
-    $artifactDigest=strtolower(trim((string)($artifact['digest']??'')));
+    $artifactDigest=DeploymentCandidateSelector::assertDigest($artifact);
     $jobs->patch($requestId,[
         'commit'=>$commit,
         'runId'=>$runId,
@@ -154,7 +156,7 @@ try {
     $jobs->patch($requestId,['state'=>'running','phase'=>'downloading-artifact','progress'=>20,'targetId'=>(string)($target['id']??'local'),'verificationSource'=>'github-artifact']);
     Files::ensureDir(DIGIOPS_PRIVATE_ROOT . '/tmp');
     $zip=DIGIOPS_PRIVATE_ROOT . '/tmp/artifact-' . bin2hex(random_bytes(6)) . '.zip';
-    $client->downloadArtifact($project['repo'],$artifactId,$zip,$artifactDigest);
+    $client->downloadArtifact($project['repo'],$artifactId,$zip,$artifactDigest,isset($artifact['size_in_bytes'])?(int)$artifact['size_in_bytes']:null);
     $artifactBytes=filesize($zip);
     if($artifactBytes===false || $artifactBytes<1) throw new RuntimeException('ARTIFACT_DOWNLOAD_EMPTY');
 
