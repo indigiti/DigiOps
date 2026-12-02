@@ -30,17 +30,6 @@ final class DeploymentCandidateSelector
             throw new \RuntimeException('DEPLOY_WORKFLOW_BRANCH_MISMATCH');
         }
     }
-    public static function needsRunReconciliation(array $runs,string $branch,string $headSha): bool
-    {
-        if ($headSha==='') return true;
-        foreach($runs as $run) {
-            if (is_array($run) && ($run['head_branch']??'')===$branch
-                && ($run['head_sha']??'')===$headSha && ($run['status']??'')==='completed'
-                && ($run['conclusion']??'')==='success') return false;
-        }
-        return true;
-    }
-
     public static function reconcileRuns(array $filtered,array $recent,string $branch,string $repo,string $headSha=''): array
     {
         $byId=[];

@@ -54,13 +54,10 @@ final class GitHubClient
             $result=$this->get($path . '?branch=' . rawurlencode($branch) . '&per_page=' . $limit);
             $filtered=$result['workflow_runs']??[];
             $filtered=is_array($filtered)?$filtered:[];
-            // GitHub's filtered Actions index can lag behind its repository-wide listing.
-            // Reconcile only when a known branch head has no successful run in the filtered response.
-            $fallback=[];
-            if (DeploymentCandidateSelector::needsRunReconciliation($filtered,$branch,$headSha)) {
-                $recent=$this->get($path . '?per_page=100');
-                $fallback=is_array($recent['workflow_runs']??null)?$recent['workflow_runs']:[];
-            }
+            // A filtered response can omit the release even when another successful
+            // workflow exists at the same SHA. Always reconcile the two bounded lists.
+            $recent=$this->get($path . '?per_page=100');
+            $fallback=is_array($recent['workflow_runs']??null)?$recent['workflow_runs']:[];
             $result['workflow_runs']=array_slice(DeploymentCandidateSelector::reconcileRuns($filtered,$fallback,$branch,$fullName,$headSha),0,$limit);
             return $result;
         } catch (RuntimeException $e) {

@@ -64,12 +64,9 @@ $makeRun=static fn(int $id,string $branch,string $sha,string $repo='indigiti/Lex
 ];
 $old=$makeRun(32,'main','old');$new=$makeRun(40,'main','new');
 $foreign=$makeRun(100,'main','new','other/fork');$stageRun=$makeRun(101,'staging/test','new');
-if(!DeploymentCandidateSelector::needsRunReconciliation([$old],'main','new')) throw new RuntimeException('Stale branch index not detected');
-if(DeploymentCandidateSelector::needsRunReconciliation([$new],'main','new')) throw new RuntimeException('Unneeded reconciliation');
-$combined=DeploymentCandidateSelector::reconcileRuns([$old],[$foreign,$stageRun,$new,$new],'main','indigiti/Lexicon-SC-26','new');
-if(array_column($combined,'id')!==[40,32]) throw new RuntimeException('Branch isolation or deduplication regression');
+$qa=$makeRun(39,'main','new');
+$combined=DeploymentCandidateSelector::reconcileRuns([$old,$qa],[$foreign,$stageRun,$new,$new],'main','indigiti/Lexicon-SC-26','new');
+if(array_column($combined,'id')!==[40,39,32]) throw new RuntimeException('Branch isolation or deduplication regression');
 $selection=DeploymentCandidateSelector::find($combined,fn(int $id): array=>['artifacts'=>[['id'=>$id+1000,'name'=>'digiops-release','expired'=>false]]],'digiops-release');
 if(($selection['artifact']['id']??0)!==1040) throw new RuntimeException('Latest release not discovered');
-$pending=$new;$pending['status']='in_progress';$pending['conclusion']=null;
-if(!DeploymentCandidateSelector::needsRunReconciliation([$pending],'main','new')) throw new RuntimeException('Pending head must reconcile');
 echo "DeploymentCandidateSelectorTest PASS\n";
