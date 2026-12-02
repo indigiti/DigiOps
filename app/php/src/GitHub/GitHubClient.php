@@ -46,10 +46,23 @@ final class GitHubClient
         }
     }
 
-    public function workflowRuns(string $fullName, string $branch, int $limit = 10): array
+    public function workflowRuns(string $fullName, string $branch, int $limit = 10, string $headSha = ''): array
     {
         try {
-            return $this->get('/repos/' . $this->repoPath($fullName) . '/actions/runs?branch=' . rawurlencode($branch) . '&per_page=' . max(1,min(100,$limit)));
+            $path='/repos/' . $this->repoPath($fullName) . '/actions/runs';
+            $limit=max(1,min(100,$limit));
+            $result=$this->get($path . '?branch=' . rawurlencode($branch) . '&per_page=' . $limit);
+            $filtered=$result['workflow_runs']??[];
+            $filtered=is_array($filtered)?$filtered:[];
+            // GitHub's filtered Actions index can lag behind its repository-wide listing.
+            // Reconcile only when a known branch head has no successful run in the filtered response.
+            $fallback=[];
+            if (DeploymentCandidateSelector::needsRunReconciliation($filtered,$branch,$headSha)) {
+                $recent=$this->get($path . '?per_page=100');
+                $fallback=is_array($recent['workflow_runs']??null)?$recent['workflow_runs']:[];
+            }
+            $result['workflow_runs']=array_slice(DeploymentCandidateSelector::reconcileRuns($filtered,$fallback,$branch,$fullName,$headSha),0,$limit);
+            return $result;
         } catch (RuntimeException $e) {
             throw $this->contextualize('ACTIONS', $e);
         }

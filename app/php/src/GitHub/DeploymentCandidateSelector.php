@@ -30,6 +30,41 @@ final class DeploymentCandidateSelector
             throw new \RuntimeException('DEPLOY_WORKFLOW_BRANCH_MISMATCH');
         }
     }
+    public static function needsRunReconciliation(array $runs,string $branch,string $headSha): bool
+    {
+        if ($headSha==='') return true;
+        foreach($runs as $run) {
+            if (is_array($run) && ($run['head_branch']??'')===$branch
+                && ($run['head_sha']??'')===$headSha && ($run['status']??'')==='completed'
+                && ($run['conclusion']??'')==='success') return false;
+        }
+        return true;
+    }
+
+    public static function reconcileRuns(array $filtered,array $recent,string $branch,string $repo,string $headSha=''): array
+    {
+        $byId=[];
+        foreach(array_merge($filtered,$recent) as $run) {
+            if (!is_array($run) || ($run['head_branch']??'')!==$branch) continue;
+            $headRepo=(string)($run['head_repository']['full_name']??'');
+            if ($headRepo!=='' && strcasecmp($headRepo,$repo)!==0) continue;
+            $id=(int)($run['id']??0);
+            if ($id<=0) continue;
+            $previous=$byId[$id]??null;
+            if ($previous!==null && strcmp((string)($previous['updated_at']??''),(string)($run['updated_at']??''))>0) continue;
+            $byId[$id]=$run;
+        }
+        $runs=array_values($byId);
+        usort($runs,static function(array $a,array $b) use($headSha): int {
+            $aHead=$headSha!==''&&($a['head_sha']??'')===$headSha;
+            $bHead=$headSha!==''&&($b['head_sha']??'')===$headSha;
+            return ((int)$bHead<=>(int)$aHead)
+                ?: strcmp((string)($b['created_at']??''),(string)($a['created_at']??''))
+                ?: ((int)$b['id']<=>(int)$a['id']);
+        });
+        return $runs;
+    }
+
     public static function exactArtifact(array $artifacts, string $wanted, ?int $artifactId = null): ?array
     {
         $wanted=trim($wanted) ?: 'digiops-release';

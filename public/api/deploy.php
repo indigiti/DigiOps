@@ -107,7 +107,9 @@ try {
         if ($artifact===null) throw new RuntimeException('DEPLOY_ARTIFACT_NAME_MISMATCH');
         $artifactId=(int)($artifact['id']??0);
     } else {
-        $runs=$client->workflowRuns($project['repo'],$candidateBranch,20)['workflow_runs']??[];
+        $candidateCommits=$client->commits($project['repo'],$candidateBranch,1);
+        $candidateHead=(string)($candidateCommits[0]['sha']??'');
+        $runs=$client->workflowRuns($project['repo'],$candidateBranch,20,$candidateHead)['workflow_runs']??[];
         $selection=DeploymentCandidateSelector::find(
             is_array($runs)?$runs:[],
             fn(int $candidateRunId): array => $client->artifacts($project['repo'],$candidateRunId),
