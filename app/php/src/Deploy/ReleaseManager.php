@@ -356,13 +356,8 @@ final class ReleaseManager
         $zip = new ZipArchive();
         if ($zip->open($zipFile) !== true) throw new RuntimeException('INVALID_ZIP');
 
-        for ($i=0; $i<$zip->numFiles; $i++) {
-            $name = str_replace('\\','/',$zip->getNameIndex($i));
-            if ($name === '' || str_starts_with($name,'/') || str_contains($name,'../') || preg_match('#^[A-Za-z]:/#',$name)) {
-                $zip->close();
-                throw new RuntimeException('ZIP_PATH_TRAVERSAL');
-            }
-        }
+        try { \DigiOps\Support\ZipSafety::validate($zip,$target); }
+        catch (\Throwable $e) { $zip->close(); throw $e; }
 
         if (!$zip->extractTo($target)) {
             $zip->close();

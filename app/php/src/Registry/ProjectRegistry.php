@@ -59,7 +59,7 @@ final class ProjectRegistry
         // The immutable ID determines managed paths. Runtime/deployment metadata
         // must never be accepted from a configuration-edit request.
         $allowed = [
-            'name', 'repo', 'branch', 'artifactName', 'healthPath', 'retention',
+            'name', 'repo', 'branch', 'artifactName', 'healthPath', 'retention', 'trustedWorkflowId',
             'targetId', 'url', 'publicPath', 'privatePath',
         ];
         foreach (array_keys($changes) as $key) {
@@ -89,7 +89,7 @@ final class ProjectRegistry
                 $updated = $this->normalize(array_merge($project, $changes));
                 $this->validateRecord($updated);
                 if ($updated['repo'] !== $project['repo'] || $updated['branch'] !== $project['branch'] ||
-                    $updated['artifactName'] !== $project['artifactName']) {
+                    $updated['artifactName'] !== $project['artifactName'] || ($updated['trustedWorkflowId']??0)!==($project['trustedWorkflowId']??0)) {
                     $updated['update'] = false; // Candidate must be checked again.
                 }
                 $all[$i] = $updated;
@@ -256,6 +256,7 @@ final class ProjectRegistry
             'suspendedAt' => ($project['suspended'] ?? false) ? (string)($project['suspendedAt'] ?? '') : null,
             'targetId' => $targetId,
             'artifactName' => trim((string)($project['artifactName'] ?? 'digiops-release')),
+            'trustedWorkflowId' => max(0,(int)($project['trustedWorkflowId']??0)),
             'healthPath' => trim((string)($project['healthPath'] ?? '/')),
             'retention' => max(1, min(20, (int)($project['retention'] ?? 5))),
         ];

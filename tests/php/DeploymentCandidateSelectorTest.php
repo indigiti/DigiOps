@@ -69,4 +69,14 @@ $combined=DeploymentCandidateSelector::reconcileRuns([$old,$qa],[$foreign,$stage
 if(array_column($combined,'id')!==[40,39,32]) throw new RuntimeException('Branch isolation or deduplication regression');
 $selection=DeploymentCandidateSelector::find($combined,fn(int $id): array=>['artifacts'=>[['id'=>$id+1000,'name'=>'digiops-release','expired'=>false]]],'digiops-release');
 if(($selection['artifact']['id']??0)!==1040) throw new RuntimeException('Latest release not discovered');
+$run=['head_branch'=>'main','head_repository'=>['full_name'=>'indigiti/demo'],'repository'=>['full_name'=>'indigiti/demo'],'event'=>'push','workflow_id'=>42];
+$policy=['repo'=>'indigiti/demo','branch'=>'main','environment'=>'Production','trustedWorkflowId'=>42];
+DeploymentCandidateSelector::assertTrustedRun($run,$policy,'main');
+$expectFailure(fn()=>DeploymentCandidateSelector::assertTrustedRun(array_replace($run,['event'=>'pull_request']),$policy,'main'),'PR deploy accepted');
+$expectFailure(fn()=>DeploymentCandidateSelector::assertTrustedRun(array_replace($run,['workflow_id'=>43]),$policy,'main'),'Untrusted workflow accepted');
+$expectFailure(fn()=>DeploymentCandidateSelector::assertTrustedRun(array_replace($run,['head_repository'=>['full_name'=>'fork/demo']]),$policy,'main'),'Fork accepted');
+$expectFailure(fn()=>DeploymentCandidateSelector::assertDigest(['digest'=>'']),'Missing digest accepted');
+$valid=['id'=>1,'name'=>'digiops-release','digest'=>'sha256:'.str_repeat('a',64)];
+if(DeploymentCandidateSelector::exactArtifact([$valid],'digiops-release',1,true)!==$valid) throw new RuntimeException('Valid digest rejected');
+if(DeploymentCandidateSelector::exactArtifact([['id'=>2,'name'=>'digiops-release']],'digiops-release',null,true)!==null) throw new RuntimeException('Unsigned artifact eligible');
 echo "DeploymentCandidateSelectorTest PASS\n";
