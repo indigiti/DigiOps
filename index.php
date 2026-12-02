@@ -14,9 +14,9 @@ declare(strict_types=1);
 session_name('DIGIOPSBOOTSTRAP');
 session_start();
 
-const DIGIOPS_VERIFIED_ARTIFACT_ID = 15538608955;
-const DIGIOPS_VERIFIED_SOURCE_SHA = 'ed9f8e08612633e38dff652d8886e02dc8a20923';
-const DIGIOPS_VERIFIED_ARTIFACT_DIGEST = 'sha256:cebfdcee9dc0c0e6de308885174b49ffbb36befa050d24a97d5254cc445e888f';
+const DIGIOPS_VERIFIED_ARTIFACT_ID = 15639891844;
+const DIGIOPS_VERIFIED_SOURCE_SHA = 'c250dc7aa9aa5a3f06ede8bea3d5fe6f0bf43c5d';
+const DIGIOPS_VERIFIED_ARTIFACT_DIGEST = 'sha256:f0378541b392dc81082ba5117e7af402a011ce602f13a5e838c9ae277454d956';
 
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');

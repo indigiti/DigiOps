@@ -7,10 +7,10 @@ Cloudways settings:
 
 Pinned verified runtime:
 - version: DigiOps v1.8.7
-- main commit: ed9f8e08612633e38dff652d8886e02dc8a20923
+- main commit: c250dc7aa9aa5a3f06ede8bea3d5fe6f0bf43c5d
 - artifact: digiops-release
-- artifact id: 15538608955
-- artifact digest: sha256:cebfdcee9dc0c0e6de308885174b49ffbb36befa050d24a97d5254cc445e888f
+- artifact id: 15639891844
+- artifact digest: sha256:f0378541b392dc81082ba5117e7af402a011ce602f13a5e838c9ae277454d956
 
 After Cloudways Pull, open:
 https://stage.digiti.in/digiops/?bootstrap=1
